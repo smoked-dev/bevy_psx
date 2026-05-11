@@ -15,9 +15,20 @@ categories = ["game-development", "graphics", "rendering"]
 name = "bevy_psx"
 path = "src/lib.rs"
 
+[features]
+# Enable WebGL2 rendering backend (required for WASM/web builds on most browsers)
+webgl2 = ["bevy/webgl2"]
+# Enable WebGPU rendering backend (experimental, for browsers with WebGPU support)
+webgpu = ["bevy/webgpu"]
+
 [dependencies]
-bevy = "0.18.0"
+bevy = "0.18"
 
 [[example]]
 name = "simple_psx"
+path = "examples/simple_psx.rs"
+
+# Web binary — same source as the example, compiled by trunk for WASM.
+[[bin]]
+name = "simple_psx_web"
 path = "examples/simple_psx.rs"

@@ -1,5 +1,17 @@
 use bevy::prelude::*;
 
+/// Controls how each PSX pixel maps to screen pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PsxPixelSize {
+    /// Don't track window size. Use manual `render_resolution` or `aspect_ratio_matching`.
+    Fixed,
+    /// 1:1 — render at full window resolution.
+    Native,
+    /// 2:2 — each PSX pixel maps to 2×2 screen pixels (window / 2).
+    #[default]
+    Double,
+}
+
 /// Settings for PSX-style rendering.
 ///
 /// This resource controls how the PSX camera renders the scene.
@@ -42,6 +54,8 @@ pub struct PsxRenderSettings {
     /// - If window is wider than base aspect ratio: keeps height constant, adjusts width
     /// - If window is taller than base aspect ratio: keeps width constant, adjusts height
     /// - Maintains low resolution aesthetic while preventing stretching
+    ///
+    /// Ignored when `pixel_size` is `Native` or `Double`.
     pub aspect_ratio_matching: bool,
 
     /// Whether to use nearest neighbor filtering for pixelated look.
@@ -49,6 +63,15 @@ pub struct PsxRenderSettings {
     /// - `true`: Uses nearest neighbor filtering for sharp, pixelated edges (authentic retro look)
     /// - `false`: Uses linear filtering for smoother upscaling
     pub pixelated: bool,
+
+    /// Controls how PSX pixels map to screen pixels.
+    ///
+    /// - `Double`: render resolution = window / 2 (2×2 screen pixels per PSX pixel)
+    /// - `Native`: render resolution = window (1×1 screen pixels per PSX pixel)
+    /// - `Fixed`: don't track window size; use `render_resolution` / `aspect_ratio_matching`
+    ///
+    /// When set to `Native` or `Double`, `aspect_ratio_matching` is ignored.
+    pub pixel_size: PsxPixelSize,
 }
 
 impl Default for PsxRenderSettings {
@@ -61,10 +84,57 @@ impl Default for PsxRenderSettings {
             base_resolution: UVec2::new(320, 240),   // Classic PSX 4:3 resolution
             aspect_ratio_matching: true,             // Enabled by default
             pixelated: true,
+            pixel_size: PsxPixelSize::Double,
+        }
+    }
+}
+
+/// Controls the final render-to-texture post process.
+///
+/// Defaults target a visible but restrained dirty-telecine print: colored grain in
+/// darker values, a small RGB split on contrast, and barely-there image weave.
+#[derive(Resource, Debug, Clone)]
+pub struct PsxPostProcessSettings {
+    pub grain_enabled: bool,
+    pub grain_strength: f32,
+    pub grain_shadow_strength: f32,
+    pub grain_chroma_strength: f32,
+    pub grain_fine_scale: f32,
+    pub grain_coarse_scale: f32,
+    pub rgb_split_enabled: bool,
+    pub rgb_split_strength: f32,
+    pub rgb_split_edge_bias: f32,
+    pub weave_strength: f32,
+}
+
+impl Default for PsxPostProcessSettings {
+    fn default() -> Self {
+        Self {
+            grain_enabled: true,
+            grain_strength: 0.055,
+            grain_shadow_strength: 0.85,
+            grain_chroma_strength: 0.075,
+            grain_fine_scale: 1.0,
+            grain_coarse_scale: 34.0,
+            rgb_split_enabled: true,
+            rgb_split_strength: 0.8,
+            rgb_split_edge_bias: 0.75,
+            weave_strength: 0.16,
         }
     }
 }
 
 /// Internal resource to hold the render target image handle
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub(crate) struct RenderTargetHandle(pub(crate) Handle<Image>);
+
+/// Timer used to periodically verify the render resolution matches the window,
+/// catching any resize events that change detection may have missed (common on WASM).
+#[derive(Resource)]
+pub(crate) struct WindowCheckTimer(pub(crate) Timer);
+
+impl Default for WindowCheckTimer {
+    fn default() -> Self {
+        Self(Timer::from_seconds(0.5, TimerMode::Repeating))
+    }
+}

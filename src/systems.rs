@@ -1,4 +1,5 @@
 use bevy::{
+    camera::visibility::RenderLayers,
     camera::RenderTarget,
     image::ImageSampler,
     prelude::*,
@@ -10,13 +11,20 @@ use bevy::{
 
 use crate::{
     components::{PsxCamera, PsxCameraConfigured, UpscaleCamera, UpscaleQuad},
-    resources::{PsxRenderSettings, RenderTargetHandle},
+    post_process::{PsxPostProcessMaterial, PsxPostProcessUniform},
+    resources::{
+        PsxPixelSize, PsxPostProcessSettings, PsxRenderSettings, RenderTargetHandle,
+        WindowCheckTimer,
+    },
 };
 
 pub(crate) fn setup_psx_render_targets(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut post_materials: ResMut<Assets<PsxPostProcessMaterial>>,
     psx_settings: Res<PsxRenderSettings>,
+    post_settings: Res<PsxPostProcessSettings>,
 ) {
     // Create a render target texture at PSX resolution
     let size = Extent3d {
@@ -53,6 +61,8 @@ pub(crate) fn setup_psx_render_targets(
     // Store the render target handle
     commands.insert_resource(RenderTargetHandle(image_handle.clone()));
 
+    let upscale_layer = RenderLayers::layer(31);
+
     // Create a camera that renders to the screen
     commands.spawn((
         Camera2d,
@@ -61,32 +71,24 @@ pub(crate) fn setup_psx_render_targets(
             ..default()
         },
         UpscaleCamera,
+        upscale_layer.clone(),
     ));
 
-    // Create a sprite that displays the render target
-    // We'll use a basic sprite and scale it appropriately
-    let sprite = if psx_settings.pixelated {
-        // For pixelated mode, use the default sprite settings which should use nearest filtering
-        Sprite {
-            image: image_handle,
-            custom_size: Some(Vec2::new(
-                psx_settings.render_resolution.x as f32,
-                psx_settings.render_resolution.y as f32,
-            )),
-            ..default()
-        }
-    } else {
-        Sprite {
-            image: image_handle,
-            custom_size: Some(Vec2::new(
-                psx_settings.render_resolution.x as f32,
-                psx_settings.render_resolution.y as f32,
-            )),
-            ..default()
-        }
-    };
+    let render_size = Vec2::new(
+        psx_settings.render_resolution.x as f32,
+        psx_settings.render_resolution.y as f32,
+    );
 
-    commands.spawn((sprite, Transform::from_xyz(0.0, 0.0, 0.0), UpscaleQuad));
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(render_size.x, render_size.y))),
+        MeshMaterial2d(post_materials.add(PsxPostProcessMaterial {
+            settings: post_uniform(&post_settings, render_size, 0.0, 0),
+            source_texture: image_handle,
+        })),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        UpscaleQuad,
+        upscale_layer,
+    ));
 }
 
 pub(crate) fn handle_psx_camera_spawn(
@@ -113,7 +115,8 @@ pub(crate) fn update_render_target_size(
     psx_settings: Res<PsxRenderSettings>,
     mut images: ResMut<Assets<Image>>,
     render_target: Option<Res<RenderTargetHandle>>,
-    mut sprites: Query<&mut Sprite, With<UpscaleQuad>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    quad_meshes: Query<&Mesh2d, With<UpscaleQuad>>,
 ) {
     if !psx_settings.is_changed() {
         return;
@@ -130,12 +133,15 @@ pub(crate) fn update_render_target_size(
             image.resize(new_size);
         }
 
-        // Update sprite size
-        for mut sprite in sprites.iter_mut() {
-            sprite.custom_size = Some(Vec2::new(
-                psx_settings.render_resolution.x as f32,
-                psx_settings.render_resolution.y as f32,
-            ));
+        let render_size = Vec2::new(
+            psx_settings.render_resolution.x as f32,
+            psx_settings.render_resolution.y as f32,
+        );
+
+        for mesh_handle in quad_meshes.iter() {
+            if let Some(mesh) = meshes.get_mut(&mesh_handle.0) {
+                *mesh = Rectangle::new(render_size.x, render_size.y).into();
+            }
         }
     }
 }
@@ -145,7 +151,8 @@ pub(crate) fn update_aspect_ratio_matching(
     mut resize_events: MessageReader<WindowResized>,
     mut psx_settings: ResMut<PsxRenderSettings>,
 ) {
-    if !psx_settings.aspect_ratio_matching {
+    if psx_settings.pixel_size == PsxPixelSize::Fixed && !psx_settings.aspect_ratio_matching {
+        for _ in resize_events.read() {}
         return;
     }
 
@@ -158,7 +165,7 @@ pub(crate) fn update_aspect_ratio_matching(
         should_update = true;
     }
 
-    // Also check on first frame or when aspect ratio matching is first enabled
+    // Also check on first frame or when settings change.
     if !should_update && psx_settings.is_changed() {
         if let Ok(window) = windows.single() {
             window_size = Vec2::new(window.width(), window.height());
@@ -169,32 +176,75 @@ pub(crate) fn update_aspect_ratio_matching(
     }
 
     if should_update && window_size.x > 0.0 && window_size.y > 0.0 {
-        // Calculate aspect ratios
-        let window_aspect = window_size.x / window_size.y;
-        let base_aspect =
-            psx_settings.base_resolution.x as f32 / psx_settings.base_resolution.y as f32;
+        apply_window_resolution(window_size, &mut psx_settings);
+    }
+}
 
-        let new_resolution = if window_aspect > base_aspect {
-            // Window is wider than base aspect ratio
-            // Keep height constant, adjust width
-            UVec2::new(
-                (psx_settings.base_resolution.y as f32 * window_aspect).round() as u32,
-                psx_settings.base_resolution.y,
-            )
-        } else {
-            // Window is taller than base aspect ratio
-            // Keep width constant, adjust height
-            UVec2::new(
-                psx_settings.base_resolution.x,
-                (psx_settings.base_resolution.x as f32 / window_aspect).round() as u32,
-            )
-        };
+fn apply_window_resolution(window_size: Vec2, psx_settings: &mut PsxRenderSettings) {
+    match psx_settings.pixel_size {
+        PsxPixelSize::Native | PsxPixelSize::Double => {
+            let divisor = match psx_settings.pixel_size {
+                PsxPixelSize::Double => 2.0,
+                _ => 1.0,
+            };
+            let new_resolution = UVec2::new(
+                ((window_size.x / divisor) as u32).max(1),
+                ((window_size.y / divisor) as u32).max(1),
+            );
+            if new_resolution != psx_settings.render_resolution {
+                psx_settings.render_resolution = new_resolution;
+            }
+        }
+        PsxPixelSize::Fixed => {
+            if psx_settings.aspect_ratio_matching {
+                let window_aspect = window_size.x / window_size.y;
+                let base_aspect =
+                    psx_settings.base_resolution.x as f32 / psx_settings.base_resolution.y as f32;
 
-        // Only update if the resolution actually changed
-        if new_resolution != psx_settings.render_resolution {
-            psx_settings.render_resolution = new_resolution;
+                let new_resolution = if window_aspect > base_aspect {
+                    UVec2::new(
+                        (psx_settings.base_resolution.y as f32 * window_aspect).round() as u32,
+                        psx_settings.base_resolution.y,
+                    )
+                } else {
+                    UVec2::new(
+                        psx_settings.base_resolution.x,
+                        (psx_settings.base_resolution.x as f32 / window_aspect).round() as u32,
+                    )
+                };
+
+                if new_resolution != psx_settings.render_resolution {
+                    psx_settings.render_resolution = new_resolution;
+                }
+            }
         }
     }
+}
+
+pub(crate) fn periodic_window_size_check(
+    time: Res<Time>,
+    mut timer: ResMut<WindowCheckTimer>,
+    windows: Query<&Window>,
+    mut psx_settings: ResMut<PsxRenderSettings>,
+) {
+    timer.0.tick(time.delta());
+    if !timer.0.just_finished() {
+        return;
+    }
+
+    if psx_settings.pixel_size == PsxPixelSize::Fixed && !psx_settings.aspect_ratio_matching {
+        return;
+    }
+
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let window_size = Vec2::new(window.width(), window.height());
+    if window_size.x <= 0.0 || window_size.y <= 0.0 {
+        return;
+    }
+
+    apply_window_resolution(window_size, &mut psx_settings);
 }
 
 pub(crate) fn update_upscale_quad_size(
@@ -240,5 +290,49 @@ pub(crate) fn update_upscale_quad_size(
 
             transform.scale = Vec3::new(scale, scale, 1.0);
         }
+    }
+}
+
+pub(crate) fn update_post_process_material(
+    time: Res<Time>,
+    psx_settings: Res<PsxRenderSettings>,
+    post_settings: Res<PsxPostProcessSettings>,
+    mut post_materials: ResMut<Assets<PsxPostProcessMaterial>>,
+    quad_materials: Query<&MeshMaterial2d<PsxPostProcessMaterial>, With<UpscaleQuad>>,
+) {
+    let render_size = Vec2::new(
+        psx_settings.render_resolution.x as f32,
+        psx_settings.render_resolution.y as f32,
+    );
+    let elapsed = time.elapsed_secs();
+    let frame = (elapsed * 60.0).floor() as u32;
+
+    for material_handle in quad_materials.iter() {
+        if let Some(material) = post_materials.get_mut(&material_handle.0) {
+            material.settings = post_uniform(&post_settings, render_size, elapsed, frame);
+        }
+    }
+}
+
+fn post_uniform(
+    settings: &PsxPostProcessSettings,
+    render_resolution: Vec2,
+    time: f32,
+    frame: u32,
+) -> PsxPostProcessUniform {
+    PsxPostProcessUniform {
+        render_resolution,
+        time,
+        frame,
+        grain_enabled: u32::from(settings.grain_enabled),
+        grain_strength: settings.grain_strength,
+        grain_shadow_strength: settings.grain_shadow_strength,
+        grain_chroma_strength: settings.grain_chroma_strength,
+        grain_fine_scale: settings.grain_fine_scale,
+        grain_coarse_scale: settings.grain_coarse_scale,
+        rgb_split_enabled: u32::from(settings.rgb_split_enabled),
+        rgb_split_strength: settings.rgb_split_strength,
+        rgb_split_edge_bias: settings.rgb_split_edge_bias,
+        weave_strength: settings.weave_strength,
     }
 }

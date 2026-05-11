@@ -1,0 +1,11 @@
+[build]
+# Output directory for the web build
+dist = "dist"
+# Use index.html as the entry point
+target = "index.html"
+
+[serve]
+# Port for `trunk serve`
+port = 8080
+# Open browser automatically
+open = false

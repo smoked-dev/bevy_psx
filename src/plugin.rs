@@ -1,15 +1,17 @@
-use bevy::{asset::load_internal_asset, pbr::MaterialPlugin, prelude::*};
+use bevy::{asset::load_internal_asset, pbr::MaterialPlugin, prelude::*, sprite_render::Material2dPlugin};
 
 use crate::{
     materials::{
-        auto_load_palettes, convert_standard_materials_to_psx, show_palette_info,
-        update_psx_material_settings, PsxMaterial, PsxSettings, PSX_MATERIAL_SHADER_HANDLE,
+        auto_load_palettes, show_palette_info, update_psx_material_settings, PsxMaterial,
+        PsxSettings, PSX_MATERIAL_SHADER_HANDLE,
     },
     palette::PaletteManager,
-    resources::PsxRenderSettings,
+    post_process::{PsxPostProcessMaterial, PSX_POST_PROCESS_SHADER_HANDLE},
+    resources::{PsxPostProcessSettings, PsxRenderSettings, WindowCheckTimer},
     systems::{
-        handle_psx_camera_spawn, setup_psx_render_targets, update_aspect_ratio_matching,
-        update_render_target_size, update_upscale_quad_size,
+        handle_psx_camera_spawn, periodic_window_size_check, setup_psx_render_targets,
+        update_aspect_ratio_matching, update_post_process_material, update_render_target_size,
+        update_upscale_quad_size,
     },
 };
 
@@ -43,20 +45,30 @@ impl Plugin for PsxCameraPlugin {
             "../assets/shaders/psx_material.wgsl",
             Shader::from_wgsl
         );
+        load_internal_asset!(
+            app,
+            PSX_POST_PROCESS_SHADER_HANDLE,
+            "../assets/shaders/psx_post_process.wgsl",
+            Shader::from_wgsl
+        );
 
         app.init_resource::<PsxRenderSettings>()
+            .init_resource::<PsxPostProcessSettings>()
             .init_resource::<PsxSettings>()
             .init_resource::<PaletteManager>()
+            .init_resource::<WindowCheckTimer>()
             .add_plugins(MaterialPlugin::<PsxMaterial>::default())
+            .add_plugins(Material2dPlugin::<PsxPostProcessMaterial>::default())
             .add_systems(Startup, (setup_psx_render_targets, auto_load_palettes))
             .add_systems(
                 Update,
                 (
                     handle_psx_camera_spawn,
-                    update_aspect_ratio_matching.before(update_render_target_size),
+                    (update_aspect_ratio_matching, periodic_window_size_check)
+                        .before(update_render_target_size),
                     update_render_target_size,
                     update_upscale_quad_size,
-                    convert_standard_materials_to_psx,
+                    update_post_process_material,
                     update_psx_material_settings,
                     show_palette_info,
                 ),

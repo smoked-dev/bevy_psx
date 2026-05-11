@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html style="height: 100%">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bevy PSX Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+        }
+        /* Bevy creates a <canvas> and appends it to <body>.
+           fit_canvas_to_parent: true makes Bevy resize it to match the body,
+           which fills the entire browser viewport. */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+
+    <!-- Copy the assets folder into the dist output -->
+    <link data-trunk rel="copy-dir" href="assets" />
+
+    <!-- Build the web binary with the webgl2 feature enabled -->
+    <link
+        data-trunk
+        rel="rust"
+        data-cargo-features="webgl2"
+        data-bin="simple_psx_web"
+    />
+</head>
+<body></body>
+</html>

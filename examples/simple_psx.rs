@@ -8,7 +8,16 @@ struct UiVisibility {
 
 fn main() {
     App::new()
-        .add_plugins(DefaultPlugins)
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Bevy PSX Demo".to_string(),
+                // On web: resize canvas to fill its parent element so the game
+                // always covers the full browser viewport.
+                fit_canvas_to_parent: true,
+                ..default()
+            }),
+            ..default()
+        }))
         .add_plugins(PsxCameraPlugin)
         .insert_resource(UiVisibility { visible: true })
         .add_systems(Startup, (setup_scene, setup_ui))
@@ -43,12 +52,16 @@ fn setup_scene(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut psx_settings: ResMut<PsxSettings>,
+    mut psx_render_settings: ResMut<PsxRenderSettings>,
 ) {
     // Enable PSX effects by default for the demo
     psx_settings.use_palette = true;
     psx_settings.dither_enabled = true;
     psx_settings.quantize_enabled = true;
     psx_settings.snap_enabled = true;
+
+    // Each PSX pixel maps to exactly 2×2 screen pixels, scaling with the window.
+    psx_render_settings.pixel_size = PsxPixelSize::Double;
 
     // Spawn camera with PsxCamera component - this is all you need!
     // MSAA is automatically disabled for authentic PSX look
@@ -155,7 +168,8 @@ fn setup_ui(mut commands: Commands) {
                 Text::new(
                     "CONTROLS:\n\
                      U: Toggle UI\n\
-                     1/2/3/4: Change resolution\n\
+                     1/2/3: Change resolution\n\
+                     4: Toggle pixel size (1x1 / 2x2)\n\
                      V: Toggle vertex snapping\n\
                      F: Toggle filtering\n\
                      P: Toggle palette quantization\n\
@@ -199,31 +213,35 @@ fn handle_keyboard_input(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut psx_settings: ResMut<PsxRenderSettings>,
     mut psx_material_settings: ResMut<PsxSettings>,
-    windows: Query<&Window>,
 ) {
-    // Change resolution with number keys
+    // Resolution presets — disable half_window when picking a fixed resolution
     if keyboard_input.just_pressed(KeyCode::Digit1) {
+        psx_settings.pixel_size = PsxPixelSize::Fixed;
+        psx_settings.aspect_ratio_matching = false;
         psx_settings.base_resolution = UVec2::new(320, 240);
         psx_settings.render_resolution = UVec2::new(320, 240);
     }
     if keyboard_input.just_pressed(KeyCode::Digit2) {
+        psx_settings.pixel_size = PsxPixelSize::Fixed;
+        psx_settings.aspect_ratio_matching = false;
         psx_settings.base_resolution = UVec2::new(512, 448);
         psx_settings.render_resolution = UVec2::new(512, 448);
     }
     if keyboard_input.just_pressed(KeyCode::Digit3) {
+        psx_settings.pixel_size = PsxPixelSize::Fixed;
+        psx_settings.aspect_ratio_matching = false;
         psx_settings.base_resolution = UVec2::new(800, 600);
         psx_settings.render_resolution = UVec2::new(800, 600);
     }
+    // Toggle pixel size: 2×2 ↔ 1×1
     if keyboard_input.just_pressed(KeyCode::Digit4) {
-        // Adaptive resolution based on window size
-        if let Ok(window) = windows.single() {
-            let size = UVec2::new(window.width() as u32 / 2, window.height() as u32 / 2);
-            psx_settings.base_resolution = size;
-            psx_settings.render_resolution = size;
-        }
+        psx_settings.pixel_size = match psx_settings.pixel_size {
+            PsxPixelSize::Double => PsxPixelSize::Native,
+            _ => PsxPixelSize::Double,
+        };
     }
 
-    // Toggle aspect ratio matching
+    // Toggle aspect ratio matching (only meaningful when half_window is off)
     if keyboard_input.just_pressed(KeyCode::KeyA) {
         psx_settings.aspect_ratio_matching = !psx_settings.aspect_ratio_matching;
     }
@@ -323,10 +341,25 @@ fn update_ui_text(
             .map(|p| p.name.as_deref().unwrap_or("Unknown"))
             .unwrap_or("None");
 
+        let resolution_mode = match psx_settings.pixel_size {
+            PsxPixelSize::Double => "Double (2×2 pixels)".to_string(),
+            PsxPixelSize::Native => "Native (1×1 pixels)".to_string(),
+            PsxPixelSize::Fixed => format!(
+                "Fixed {}x{} (AR matching: {})",
+                psx_settings.render_resolution.x,
+                psx_settings.render_resolution.y,
+                if psx_settings.aspect_ratio_matching {
+                    "ON"
+                } else {
+                    "OFF"
+                }
+            ),
+        };
+
         **text = format!(
             "RENDER SETTINGS:\n\
              Resolution: {}x{}\n\
-             Aspect Ratio Matching: {}\n\
+             Mode: {}\n\
              Filtering: {}\n\n\
              VERTEX SETTINGS:\n\
              Vertex Snapping: {} (Amount: {:.0})\n\n\
@@ -338,11 +371,7 @@ fn update_ui_text(
              Dither Pattern: {:?}",
             psx_settings.render_resolution.x,
             psx_settings.render_resolution.y,
-            if psx_settings.aspect_ratio_matching {
-                "ON"
-            } else {
-                "OFF"
-            },
+            resolution_mode,
             if psx_settings.pixelated {
                 "Pixelated"
             } else {
