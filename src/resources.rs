@@ -89,41 +89,6 @@ impl Default for PsxRenderSettings {
     }
 }
 
-/// Controls the final render-to-texture post process.
-///
-/// Defaults target a visible but restrained dirty-telecine print: colored grain in
-/// darker values, a small RGB split on contrast, and barely-there image weave.
-#[derive(Resource, Debug, Clone)]
-pub struct PsxPostProcessSettings {
-    pub grain_enabled: bool,
-    pub grain_strength: f32,
-    pub grain_shadow_strength: f32,
-    pub grain_chroma_strength: f32,
-    pub grain_fine_scale: f32,
-    pub grain_coarse_scale: f32,
-    pub rgb_split_enabled: bool,
-    pub rgb_split_strength: f32,
-    pub rgb_split_edge_bias: f32,
-    pub weave_strength: f32,
-}
-
-impl Default for PsxPostProcessSettings {
-    fn default() -> Self {
-        Self {
-            grain_enabled: true,
-            grain_strength: 0.055,
-            grain_shadow_strength: 0.85,
-            grain_chroma_strength: 0.075,
-            grain_fine_scale: 1.0,
-            grain_coarse_scale: 34.0,
-            rgb_split_enabled: true,
-            rgb_split_strength: 0.8,
-            rgb_split_edge_bias: 0.75,
-            weave_strength: 0.16,
-        }
-    }
-}
-
 /// Internal resource to hold the render target image handle
 #[derive(Resource, Clone)]
 pub(crate) struct RenderTargetHandle(pub(crate) Handle<Image>);

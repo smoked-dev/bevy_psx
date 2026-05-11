@@ -11,20 +11,13 @@ use bevy::{
 
 use crate::{
     components::{PsxCamera, PsxCameraConfigured, UpscaleCamera, UpscaleQuad},
-    post_process::{PsxPostProcessMaterial, PsxPostProcessUniform},
-    resources::{
-        PsxPixelSize, PsxPostProcessSettings, PsxRenderSettings, RenderTargetHandle,
-        WindowCheckTimer,
-    },
+    resources::{PsxPixelSize, PsxRenderSettings, RenderTargetHandle, WindowCheckTimer},
 };
 
 pub(crate) fn setup_psx_render_targets(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut post_materials: ResMut<Assets<PsxPostProcessMaterial>>,
     psx_settings: Res<PsxRenderSettings>,
-    post_settings: Res<PsxPostProcessSettings>,
 ) {
     // Create a render target texture at PSX resolution
     let size = Extent3d {
@@ -74,17 +67,31 @@ pub(crate) fn setup_psx_render_targets(
         upscale_layer.clone(),
     ));
 
-    let render_size = Vec2::new(
-        psx_settings.render_resolution.x as f32,
-        psx_settings.render_resolution.y as f32,
-    );
+    // Create a sprite that displays the render target
+    // We'll use a basic sprite and scale it appropriately
+    let sprite = if psx_settings.pixelated {
+        // For pixelated mode, use the default sprite settings which should use nearest filtering
+        Sprite {
+            image: image_handle,
+            custom_size: Some(Vec2::new(
+                psx_settings.render_resolution.x as f32,
+                psx_settings.render_resolution.y as f32,
+            )),
+            ..default()
+        }
+    } else {
+        Sprite {
+            image: image_handle,
+            custom_size: Some(Vec2::new(
+                psx_settings.render_resolution.x as f32,
+                psx_settings.render_resolution.y as f32,
+            )),
+            ..default()
+        }
+    };
 
     commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(render_size.x, render_size.y))),
-        MeshMaterial2d(post_materials.add(PsxPostProcessMaterial {
-            settings: post_uniform(&post_settings, render_size, 0.0, 0),
-            source_texture: image_handle,
-        })),
+        sprite,
         Transform::from_xyz(0.0, 0.0, 0.0),
         UpscaleQuad,
         upscale_layer,
@@ -115,8 +122,7 @@ pub(crate) fn update_render_target_size(
     psx_settings: Res<PsxRenderSettings>,
     mut images: ResMut<Assets<Image>>,
     render_target: Option<Res<RenderTargetHandle>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    quad_meshes: Query<&Mesh2d, With<UpscaleQuad>>,
+    mut sprites: Query<&mut Sprite, With<UpscaleQuad>>,
 ) {
     if !psx_settings.is_changed() {
         return;
@@ -133,15 +139,12 @@ pub(crate) fn update_render_target_size(
             image.resize(new_size);
         }
 
-        let render_size = Vec2::new(
-            psx_settings.render_resolution.x as f32,
-            psx_settings.render_resolution.y as f32,
-        );
-
-        for mesh_handle in quad_meshes.iter() {
-            if let Some(mesh) = meshes.get_mut(&mesh_handle.0) {
-                *mesh = Rectangle::new(render_size.x, render_size.y).into();
-            }
+        // Update sprite size
+        for mut sprite in sprites.iter_mut() {
+            sprite.custom_size = Some(Vec2::new(
+                psx_settings.render_resolution.x as f32,
+                psx_settings.render_resolution.y as f32,
+            ));
         }
     }
 }
@@ -290,49 +293,5 @@ pub(crate) fn update_upscale_quad_size(
 
             transform.scale = Vec3::new(scale, scale, 1.0);
         }
-    }
-}
-
-pub(crate) fn update_post_process_material(
-    time: Res<Time>,
-    psx_settings: Res<PsxRenderSettings>,
-    post_settings: Res<PsxPostProcessSettings>,
-    mut post_materials: ResMut<Assets<PsxPostProcessMaterial>>,
-    quad_materials: Query<&MeshMaterial2d<PsxPostProcessMaterial>, With<UpscaleQuad>>,
-) {
-    let render_size = Vec2::new(
-        psx_settings.render_resolution.x as f32,
-        psx_settings.render_resolution.y as f32,
-    );
-    let elapsed = time.elapsed_secs();
-    let frame = (elapsed * 60.0).floor() as u32;
-
-    for material_handle in quad_materials.iter() {
-        if let Some(material) = post_materials.get_mut(&material_handle.0) {
-            material.settings = post_uniform(&post_settings, render_size, elapsed, frame);
-        }
-    }
-}
-
-fn post_uniform(
-    settings: &PsxPostProcessSettings,
-    render_resolution: Vec2,
-    time: f32,
-    frame: u32,
-) -> PsxPostProcessUniform {
-    PsxPostProcessUniform {
-        render_resolution,
-        time,
-        frame,
-        grain_enabled: u32::from(settings.grain_enabled),
-        grain_strength: settings.grain_strength,
-        grain_shadow_strength: settings.grain_shadow_strength,
-        grain_chroma_strength: settings.grain_chroma_strength,
-        grain_fine_scale: settings.grain_fine_scale,
-        grain_coarse_scale: settings.grain_coarse_scale,
-        rgb_split_enabled: u32::from(settings.rgb_split_enabled),
-        rgb_split_strength: settings.rgb_split_strength,
-        rgb_split_edge_bias: settings.rgb_split_edge_bias,
-        weave_strength: settings.weave_strength,
     }
 }

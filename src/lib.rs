@@ -9,7 +9,6 @@
 mod components;
 mod materials;
 mod palette;
-mod post_process;
 mod plugin;
 mod resources;
 mod systems;
@@ -20,7 +19,7 @@ pub use materials::{
 };
 pub use palette::{Palette, PaletteError, PaletteManager};
 pub use plugin::PsxCameraPlugin;
-pub use resources::{PsxPixelSize, PsxPostProcessSettings, PsxRenderSettings};
+pub use resources::{PsxPixelSize, PsxRenderSettings};
 
 /// Convenient re-exports for users of the bevy_psx library.
 ///
@@ -31,7 +30,7 @@ pub use resources::{PsxPixelSize, PsxPostProcessSettings, PsxRenderSettings};
 pub mod prelude {
     pub use crate::{
         BlendMode, ColorSpace, DitherPattern, Palette, PaletteError, PaletteManager, PsxCamera,
-        PsxCameraPlugin, PsxMaterial, PsxMaterialExtension, PsxPixelSize, PsxPostProcessSettings,
-        PsxRenderSettings, PsxSettings,
+        PsxCameraPlugin, PsxMaterial, PsxMaterialExtension, PsxPixelSize, PsxRenderSettings,
+        PsxSettings,
     };
 }
