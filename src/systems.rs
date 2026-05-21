@@ -338,6 +338,7 @@ fn post_uniform(
         time,
         frame,
         fake_floyd_enabled: u32::from(settings.fake_floyd_enabled),
+        fake_floyd_quantize_enabled: u32::from(settings.fake_floyd_quantize_enabled),
         fake_floyd_strength: settings.fake_floyd_strength,
         fake_floyd_chroma: settings.fake_floyd_chroma,
         fake_floyd_impulse: settings.fake_floyd_impulse,

@@ -6,6 +6,7 @@ struct PsxPostProcessSettings {
     time: f32,
     frame: u32,
     fake_floyd_enabled: u32,
+    fake_floyd_quantize_enabled: u32,
     fake_floyd_strength: f32,
     fake_floyd_chroma: f32,
     fake_floyd_impulse: f32,
@@ -234,6 +235,13 @@ fn add_fake_floyd(color: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
     let dither = mix(vec3<f32>(luma_noise), chroma_noise, vec3<f32>(settings.fake_floyd_chroma))
         * settings.fake_floyd_strength
         * intensity;
+
+    if (settings.fake_floyd_quantize_enabled > 0u) {
+        let rgb565_levels = vec3<f32>(31.0, 63.0, 31.0);
+        let threshold = dither * 10.0;
+        let quantized = floor(clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * rgb565_levels + vec3<f32>(0.5) + threshold) / rgb565_levels;
+        return clamp(quantized, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
 
     return color + dither;
 }

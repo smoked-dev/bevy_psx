@@ -96,6 +96,7 @@ impl Default for PsxRenderSettings {
 #[derive(Resource, Debug, Clone)]
 pub struct PsxPostProcessSettings {
     pub fake_floyd_enabled: bool,
+    pub fake_floyd_quantize_enabled: bool,
     pub fake_floyd_strength: f32,
     pub fake_floyd_chroma: f32,
     pub fake_floyd_impulse: f32,
@@ -118,18 +119,19 @@ impl Default for PsxPostProcessSettings {
     fn default() -> Self {
         Self {
             fake_floyd_enabled: true,
-            fake_floyd_strength: 0.075,
-            fake_floyd_chroma: 0.55,
-            fake_floyd_impulse: 0.018,
-            grain_enabled: true,
+            fake_floyd_quantize_enabled: true,
+            fake_floyd_strength: 0.09,
+            fake_floyd_chroma: 0.65,
+            fake_floyd_impulse: 0.035,
+            grain_enabled: false,
             grain_strength: 0.055,
             grain_shadow_strength: 0.85,
-            grain_chroma_strength: 0.075,
+            grain_chroma_strength: 0.0,
             grain_fine_scale: 1.35,
             grain_coarse_scale: 34.0,
             grain_screen_scale: 1.2,
             grain_softness: 0.45,
-            rgb_split_enabled: true,
+            rgb_split_enabled: false,
             rgb_split_strength: 0.95,
             rgb_split_edge_bias: 0.75,
             rgb_split_softness: 0.7,

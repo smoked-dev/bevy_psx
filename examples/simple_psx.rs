@@ -378,7 +378,8 @@ fn update_ui_text(
              Dithering: {} (Strength: {:.1})\n\
              Dither Pattern: {:?}\n\n\
              POST PROCESS:\n\
-             Fake Floyd: {} (Strength: {:.3})",
+             Fake Floyd: {} (Strength: {:.3})\n\
+             RGB565 Quantize: {}",
             psx_settings.render_resolution.x,
             psx_settings.render_resolution.y,
             resolution_mode,
@@ -422,6 +423,11 @@ fn update_ui_text(
                 "OFF"
             },
             post_settings.fake_floyd_strength,
+            if post_settings.fake_floyd_quantize_enabled {
+                "ON"
+            } else {
+                "OFF"
+            },
         );
     }
 }
