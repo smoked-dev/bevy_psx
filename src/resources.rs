@@ -101,9 +101,12 @@ pub struct PsxPostProcessSettings {
     pub grain_chroma_strength: f32,
     pub grain_fine_scale: f32,
     pub grain_coarse_scale: f32,
+    pub grain_screen_scale: f32,
+    pub grain_softness: f32,
     pub rgb_split_enabled: bool,
     pub rgb_split_strength: f32,
     pub rgb_split_edge_bias: f32,
+    pub rgb_split_softness: f32,
     pub weave_strength: f32,
 }
 
@@ -114,11 +117,14 @@ impl Default for PsxPostProcessSettings {
             grain_strength: 0.055,
             grain_shadow_strength: 0.85,
             grain_chroma_strength: 0.075,
-            grain_fine_scale: 1.0,
+            grain_fine_scale: 1.35,
             grain_coarse_scale: 34.0,
+            grain_screen_scale: 1.2,
+            grain_softness: 0.45,
             rgb_split_enabled: true,
-            rgb_split_strength: 0.8,
+            rgb_split_strength: 0.95,
             rgb_split_edge_bias: 0.75,
+            rgb_split_softness: 0.7,
             weave_strength: 0.16,
         }
     }

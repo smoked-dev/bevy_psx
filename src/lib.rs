@@ -9,8 +9,8 @@
 mod components;
 mod materials;
 mod palette;
-mod post_process;
 mod plugin;
+mod post_process;
 mod resources;
 mod systems;
 

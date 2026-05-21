@@ -21,6 +21,7 @@ pub(crate) struct PsxPostProcessMaterial {
 #[derive(ShaderType, Clone, Copy, Debug)]
 pub(crate) struct PsxPostProcessUniform {
     pub render_resolution: Vec2,
+    pub output_resolution: Vec2,
     pub time: f32,
     pub frame: u32,
     pub grain_enabled: u32,
@@ -29,9 +30,12 @@ pub(crate) struct PsxPostProcessUniform {
     pub grain_chroma_strength: f32,
     pub grain_fine_scale: f32,
     pub grain_coarse_scale: f32,
+    pub grain_screen_scale: f32,
+    pub grain_softness: f32,
     pub rgb_split_enabled: u32,
     pub rgb_split_strength: f32,
     pub rgb_split_edge_bias: f32,
+    pub rgb_split_softness: f32,
     pub weave_strength: f32,
 }
 
@@ -39,17 +43,21 @@ impl Default for PsxPostProcessUniform {
     fn default() -> Self {
         Self {
             render_resolution: Vec2::new(427.0, 240.0),
+            output_resolution: Vec2::new(1280.0, 720.0),
             time: 0.0,
             frame: 0,
             grain_enabled: 1,
             grain_strength: 0.055,
             grain_shadow_strength: 0.85,
             grain_chroma_strength: 0.075,
-            grain_fine_scale: 1.0,
+            grain_fine_scale: 1.35,
             grain_coarse_scale: 34.0,
+            grain_screen_scale: 1.2,
+            grain_softness: 0.45,
             rgb_split_enabled: 1,
-            rgb_split_strength: 0.8,
+            rgb_split_strength: 0.95,
             rgb_split_edge_bias: 0.75,
+            rgb_split_softness: 0.7,
             weave_strength: 0.16,
         }
     }

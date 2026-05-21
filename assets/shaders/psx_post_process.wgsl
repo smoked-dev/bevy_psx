@@ -2,6 +2,7 @@
 
 struct PsxPostProcessSettings {
     render_resolution: vec2<f32>,
+    output_resolution: vec2<f32>,
     time: f32,
     frame: u32,
     grain_enabled: u32,
@@ -10,9 +11,12 @@ struct PsxPostProcessSettings {
     grain_chroma_strength: f32,
     grain_fine_scale: f32,
     grain_coarse_scale: f32,
+    grain_screen_scale: f32,
+    grain_softness: f32,
     rgb_split_enabled: u32,
     rgb_split_strength: f32,
     rgb_split_edge_bias: f32,
+    rgb_split_softness: f32,
     weave_strength: f32,
 };
 
@@ -49,6 +53,11 @@ fn sample_scene(uv: vec2<f32>) -> vec4<f32> {
     return textureSample(source_texture, source_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)));
 }
 
+fn display_scale() -> f32 {
+    let ratio = settings.output_resolution / max(settings.render_resolution, vec2<f32>(1.0));
+    return clamp(max(ratio.x, ratio.y), 1.0, 4.0);
+}
+
 fn contrast_edge_mask(uv: vec2<f32>, texel: vec2<f32>, center_luma: f32) -> f32 {
     let luma_x0 = scene_luma(sample_scene(uv - vec2<f32>(texel.x, 0.0)).rgb);
     let luma_x1 = scene_luma(sample_scene(uv + vec2<f32>(texel.x, 0.0)).rgb);
@@ -83,15 +92,32 @@ fn rgb_split_color(uv: vec2<f32>, texel: vec2<f32>, base_luma: f32) -> vec3<f32>
     let highlight = smoothstep(0.62, 0.96, base_luma);
     let screen_edge = screen_edge_mask(uv);
     let bias = saturate(edge + highlight * 0.45 + screen_edge * settings.rgb_split_edge_bias);
-    let amount_px = settings.rgb_split_strength * mix(0.18, 1.55, bias);
+    let amount_px = settings.rgb_split_strength * display_scale() * mix(0.18, 1.55, bias);
     let radial = normalize((uv - vec2<f32>(0.5)) * vec2<f32>(1.35, 1.0) + vec2<f32>(0.0001, 0.0001));
     let diagonal = normalize(radial + vec2<f32>(0.55, -0.25));
     let offset = diagonal * texel * amount_px;
+    let tangent = vec2<f32>(-diagonal.y, diagonal.x);
+    let soft_px = settings.rgb_split_softness * display_scale() * mix(0.35, 1.45, bias);
+    let red_blur = tangent * texel * soft_px;
+    let blue_blur = tangent * texel * soft_px * 1.45;
 
-    // True channel split: each channel comes from a different sample point.
-    let red = sample_scene(uv + offset).r;
+    // True channel split with softened red/blue taps: reads closer to optical compositing bleed
+    // than a razor-clean chromatic aberration pass, without requiring generated mipmaps.
+    let red_uv = uv + offset;
+    let blue_uv = uv - offset * 0.82 + vec2<f32>(offset.y, -offset.x) * 0.12;
+    let red = (
+        sample_scene(red_uv).r * 2.0
+        + sample_scene(red_uv + red_blur).r
+        + sample_scene(red_uv - red_blur).r
+    ) * 0.25;
     let green = sample_scene(uv - offset * 0.22).g;
-    let blue = sample_scene(uv - offset * 0.82 + vec2<f32>(offset.y, -offset.x) * 0.12).b;
+    let blue = (
+        sample_scene(blue_uv).b * 2.0
+        + sample_scene(blue_uv + blue_blur).b
+        + sample_scene(blue_uv - blue_blur).b
+        + sample_scene(blue_uv + diagonal * texel * soft_px * 0.75).b
+        + sample_scene(blue_uv - diagonal * texel * soft_px * 0.75).b
+    ) * 0.16666667;
     return vec3<f32>(red, green, blue);
 }
 
@@ -101,9 +127,10 @@ fn add_film_grain(color: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
     }
 
     let frame_phase = floor(settings.time * 18.0);
-    let pixel = uv * settings.render_resolution;
-    let fine_scale = max(settings.grain_fine_scale, 0.25);
-    let fine_cell = floor(pixel / fine_scale);
+    let output_pixel = uv * settings.output_resolution;
+    let grain_pixel = output_pixel / max(settings.grain_screen_scale, 0.25);
+    let fine_scale = max(settings.grain_fine_scale, 0.5);
+    let fine_cell = floor(grain_pixel / fine_scale);
 
     let fine = vec3<f32>(
         hash12(fine_cell + vec2<f32>(frame_phase * 1.37, 11.1)),
@@ -118,6 +145,13 @@ fn add_film_grain(color: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
         value_noise(uv * coarse_scale * 1.11 + vec2<f32>(settings.time * 0.28, 39.7))
     ) - vec3<f32>(0.5);
 
+    let soft_scale = max(coarse_scale * 1.75, 1.0);
+    let soft = vec3<f32>(
+        value_noise(uv * soft_scale + vec2<f32>(settings.time * -0.21, frame_phase * 0.037)),
+        value_noise(uv * soft_scale * 0.92 + vec2<f32>(29.0, settings.time * 0.19)),
+        value_noise(uv * soft_scale * 1.08 + vec2<f32>(settings.time * -0.16, 67.0))
+    ) - vec3<f32>(0.5);
+
     // Shadows and lower mids take most of the colored grain; bright sky/clouds stay cleaner.
     let shadow_mask = pow(1.0 - smoothstep(0.08, 0.74, luma), 1.25);
     let highlight_clean = smoothstep(0.58, 0.94, luma);
@@ -125,10 +159,11 @@ fn add_film_grain(color: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
     let chroma_mask = shadow_mask * (1.0 - highlight_clean * 0.88);
 
     let cyan_shadow_bias = vec3<f32>(0.82, 1.12, 1.32);
-    let fine_grain = fine * settings.grain_strength * grain_mask;
+    let fine_grain = fine * settings.grain_strength * grain_mask * (1.0 - settings.grain_softness * 0.35);
+    let soft_grain = soft * settings.grain_strength * settings.grain_softness * grain_mask * vec3<f32>(0.7, 0.92, 1.1);
     let chroma_grain = coarse * cyan_shadow_bias * settings.grain_chroma_strength * chroma_mask;
 
-    return color + fine_grain + chroma_grain;
+    return color + fine_grain + soft_grain + chroma_grain;
 }
 
 @fragment

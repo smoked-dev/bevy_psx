@@ -82,7 +82,7 @@ pub(crate) fn setup_psx_render_targets(
     commands.spawn((
         Mesh2d(meshes.add(Rectangle::new(render_size.x, render_size.y))),
         MeshMaterial2d(post_materials.add(PsxPostProcessMaterial {
-            settings: post_uniform(&post_settings, render_size, 0.0, 0),
+            settings: post_uniform(&post_settings, render_size, render_size, 0.0, 0),
             source_texture: image_handle,
         })),
         Transform::from_xyz(0.0, 0.0, 0.0),
@@ -297,6 +297,7 @@ pub(crate) fn update_post_process_material(
     time: Res<Time>,
     psx_settings: Res<PsxRenderSettings>,
     post_settings: Res<PsxPostProcessSettings>,
+    windows: Query<&Window>,
     mut post_materials: ResMut<Assets<PsxPostProcessMaterial>>,
     quad_materials: Query<&MeshMaterial2d<PsxPostProcessMaterial>, With<UpscaleQuad>>,
 ) {
@@ -304,12 +305,22 @@ pub(crate) fn update_post_process_material(
         psx_settings.render_resolution.x as f32,
         psx_settings.render_resolution.y as f32,
     );
+    let output_size = windows
+        .single()
+        .map(|window| {
+            Vec2::new(
+                window.physical_width() as f32,
+                window.physical_height() as f32,
+            )
+        })
+        .unwrap_or(render_size);
     let elapsed = time.elapsed_secs();
     let frame = (elapsed * 60.0).floor() as u32;
 
     for material_handle in quad_materials.iter() {
         if let Some(material) = post_materials.get_mut(&material_handle.0) {
-            material.settings = post_uniform(&post_settings, render_size, elapsed, frame);
+            material.settings =
+                post_uniform(&post_settings, render_size, output_size, elapsed, frame);
         }
     }
 }
@@ -317,11 +328,13 @@ pub(crate) fn update_post_process_material(
 fn post_uniform(
     settings: &PsxPostProcessSettings,
     render_resolution: Vec2,
+    output_resolution: Vec2,
     time: f32,
     frame: u32,
 ) -> PsxPostProcessUniform {
     PsxPostProcessUniform {
         render_resolution,
+        output_resolution,
         time,
         frame,
         grain_enabled: u32::from(settings.grain_enabled),
@@ -330,9 +343,12 @@ fn post_uniform(
         grain_chroma_strength: settings.grain_chroma_strength,
         grain_fine_scale: settings.grain_fine_scale,
         grain_coarse_scale: settings.grain_coarse_scale,
+        grain_screen_scale: settings.grain_screen_scale,
+        grain_softness: settings.grain_softness,
         rgb_split_enabled: u32::from(settings.rgb_split_enabled),
         rgb_split_strength: settings.rgb_split_strength,
         rgb_split_edge_bias: settings.rgb_split_edge_bias,
+        rgb_split_softness: settings.rgb_split_softness,
         weave_strength: settings.weave_strength,
     }
 }

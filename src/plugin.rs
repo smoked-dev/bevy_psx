@@ -1,4 +1,6 @@
-use bevy::{asset::load_internal_asset, pbr::MaterialPlugin, prelude::*, sprite_render::Material2dPlugin};
+use bevy::{
+    asset::load_internal_asset, pbr::MaterialPlugin, prelude::*, sprite_render::Material2dPlugin,
+};
 
 use crate::{
     materials::{
