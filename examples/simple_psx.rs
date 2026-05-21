@@ -160,6 +160,7 @@ fn setup_ui(mut commands: Commands) {
                      F: Toggle filtering\n\
                      P: Toggle palette quantization\n\
                      D: Toggle dithering\n\
+                     C: Toggle fake GIF diffusion\n\
                      Q: Toggle basic quantization\n\
                      E/R: Adjust quantization steps\n\
                      T/Y: Adjust dither strength\n\
@@ -260,6 +261,15 @@ fn handle_keyboard_input(
         psx_material_settings.dither_enabled = !psx_material_settings.dither_enabled;
     }
 
+    // Toggle fake GIF-style error diffusion with C key
+    if keyboard_input.just_pressed(KeyCode::KeyC) {
+        psx_material_settings.error_diffusion = !psx_material_settings.error_diffusion;
+        if psx_material_settings.error_diffusion {
+            psx_material_settings.dither_pattern = DitherPattern::BlueNoise;
+            psx_material_settings.dither_strength = psx_material_settings.dither_strength.max(0.15);
+        }
+    }
+
     // Toggle basic quantization with Q key
     if keyboard_input.just_pressed(KeyCode::KeyQ) {
         psx_material_settings.quantize_enabled = !psx_material_settings.quantize_enabled;
@@ -335,6 +345,7 @@ fn update_ui_text(
              Palette Quantization: {}\n\
              Current Palette: {} ({} colors)\n\
              Dithering: {} (Strength: {:.1})\n\
+             Fake GIF Diffusion: {}\n\
              Dither Pattern: {:?}",
             psx_settings.render_resolution.x,
             psx_settings.render_resolution.y,
@@ -376,6 +387,11 @@ fn update_ui_text(
                 "OFF"
             },
             psx_material_settings.dither_strength,
+            if psx_material_settings.error_diffusion {
+                "ON"
+            } else {
+                "OFF"
+            },
             psx_material_settings.dither_pattern,
         );
     }

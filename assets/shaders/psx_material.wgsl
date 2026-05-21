@@ -33,6 +33,7 @@ struct PsxMaterialExtension {
     dither_enabled: u32,
     dither_strength: f32,
     dither_pattern: u32,
+    dither_frame: f32,
     color_space: u32,
     error_diffusion: u32,
     blend_mode: u32,
@@ -152,14 +153,48 @@ fn get_bayer_8x8(screen_pos: vec2<f32>) -> f32 {
     return dither_matrix[index] - 0.5;
 }
 
-// Simple blue noise approximation
+fn hash21(pos: vec2<f32>) -> f32 {
+    var p3 = fract(vec3<f32>(pos.x, pos.y, pos.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 = p3 + vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33)));
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+// Non-tiling screen-space noise shaped to avoid obvious diagonal hash structure.
 fn get_blue_noise(screen_pos: vec2<f32>) -> f32 {
-    let p = fract(screen_pos * 0.1031);
-    let p3 = vec3<f32>(p, p.x);
-    let p3_dot = dot(p3, vec3<f32>(0.1031, 0.1030, 0.0973));
-    let p3_fract = fract(p3 + vec3<f32>(p3_dot));
-    let dot_result = dot(p3_fract.xy, vec2<f32>(0.06711, 0.00583));
-    return fract(dot_result) - 0.5;
+    let pixel = floor(screen_pos);
+    let noise_a = hash21(pixel);
+    let noise_b = hash21(pixel * 1.6180339 + vec2<f32>(19.19, 73.31));
+    let noise_c = hash21(vec2<f32>(pixel.y, -pixel.x) * 0.7548777 + vec2<f32>(101.7, 47.2));
+    return noise_a * 0.62 + noise_b * 0.27 + noise_c * 0.11 - 0.5;
+}
+
+fn get_animated_blue_noise(screen_pos: vec2<f32>, channel_offset: f32) -> f32 {
+    let frame = psx_material.dither_frame + channel_offset;
+    let animated_pos = screen_pos + vec2<f32>(frame * 113.0, frame * 251.0);
+    return get_blue_noise(animated_pos);
+}
+
+fn get_fake_error_diffusion(screen_pos: vec2<f32>, channel_offset: f32) -> f32 {
+    let pixel = floor(screen_pos);
+
+    let center = get_animated_blue_noise(pixel, channel_offset);
+    let right = get_animated_blue_noise(pixel + vec2<f32>(1.0, 0.0), channel_offset);
+    let down_left = get_animated_blue_noise(pixel + vec2<f32>(-1.0, 1.0), channel_offset);
+    let down = get_animated_blue_noise(pixel + vec2<f32>(0.0, 1.0), channel_offset);
+    let down_right = get_animated_blue_noise(pixel + vec2<f32>(1.0, 1.0), channel_offset);
+
+    let fs_error = right * (7.0 / 16.0)
+        + down_left * (3.0 / 16.0)
+        + down * (5.0 / 16.0)
+        + down_right * (1.0 / 16.0);
+
+    let impulse_seed = hash21(pixel + vec2<f32>(channel_offset * 31.0, psx_material.dither_frame * 97.0));
+    var impulse = 0.0;
+    if (impulse_seed > 0.982) {
+        impulse = select(-0.75, 0.75, hash21(pixel + vec2<f32>(91.7, channel_offset)) > 0.5);
+    }
+
+    return center * 0.55 + fs_error * 1.25 + impulse;
 }
 
 // Pseudo-random dither
@@ -240,6 +275,17 @@ fn apply_dithering(color: vec3<f32>, screen_pos: vec2<f32>) -> vec3<f32> {
         return color;
     }
 
+    if (psx_material.error_diffusion > 0u && psx_material.dither_pattern == 2u) {
+        let chroma_noise = vec3<f32>(
+            get_fake_error_diffusion(screen_pos, 0.0),
+            get_fake_error_diffusion(screen_pos, 11.0),
+            get_fake_error_diffusion(screen_pos, 23.0)
+        );
+        let luma_noise = get_fake_error_diffusion(screen_pos, 37.0);
+        let dither = mix(vec3<f32>(luma_noise), chroma_noise, vec3<f32>(0.55)) * psx_material.dither_strength * 1.75;
+        return clamp(color + dither, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+
     let dither = get_dither_value(screen_pos) * psx_material.dither_strength;
     return clamp(color + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
 }
@@ -254,8 +300,19 @@ fn find_closest_palette_color(color: vec3<f32>, screen_pos: vec2<f32>) -> vec3<f
 
     // Apply dithering to input color first for more visible effect
     if (psx_material.dither_enabled > 0u) {
-        let dither = get_dither_value(screen_pos) * psx_material.dither_strength;
-        target_color = clamp(color + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
+        if (psx_material.error_diffusion > 0u && psx_material.dither_pattern == 2u) {
+            let chroma_noise = vec3<f32>(
+                get_fake_error_diffusion(screen_pos, 0.0),
+                get_fake_error_diffusion(screen_pos, 11.0),
+                get_fake_error_diffusion(screen_pos, 23.0)
+            );
+            let luma_noise = get_fake_error_diffusion(screen_pos, 37.0);
+            let dither = mix(vec3<f32>(luma_noise), chroma_noise, vec3<f32>(0.65)) * psx_material.dither_strength * 2.5;
+            target_color = clamp(color + dither, vec3<f32>(0.0), vec3<f32>(1.0));
+        } else {
+            let dither = get_dither_value(screen_pos) * psx_material.dither_strength;
+            target_color = clamp(color + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
+        }
     }
 
     // Find closest palette color using dithered input
@@ -289,8 +346,14 @@ fn find_closest_palette_color(color: vec3<f32>, screen_pos: vec2<f32>) -> vec3<f
         }
 
         // Use dither pattern to choose between closest colors more aggressively
-        let raw_dither = get_dither_value(screen_pos);
-        let dither_threshold = raw_dither * psx_material.dither_strength * 2.0; // Double strength for palette dithering
+        var raw_dither = get_dither_value(screen_pos);
+        var threshold_scale = 2.0;
+        if (psx_material.error_diffusion > 0u && psx_material.dither_pattern == 2u) {
+            raw_dither = get_fake_error_diffusion(screen_pos, 37.0);
+            threshold_scale = 3.5;
+        }
+
+        let dither_threshold = raw_dither * psx_material.dither_strength * threshold_scale;
         let distance_ratio = min_distance / (min_distance + second_min_distance + 0.001);
 
         // More aggressive dithering threshold

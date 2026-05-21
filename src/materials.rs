@@ -69,11 +69,15 @@ pub struct PsxMaterialExtension {
     #[uniform(100)]
     pub dither_pattern: u32,
 
+    /// Animated dither frame, updated at 12 fps for GIF-like temporal noise
+    #[uniform(100)]
+    pub dither_frame: f32,
+
     /// Color space for distance calculations (0 = RGB, 1 = HSV, 2 = LAB)
     #[uniform(100)]
     pub color_space: u32,
 
-    /// Error diffusion mode (0 = disabled, 1 = Floyd-Steinberg approximation)
+    /// Error diffusion mode (0 = disabled, 1 = fake Floyd-Steinberg/GIF approximation)
     #[uniform(100)]
     pub error_diffusion: u32,
 
@@ -323,6 +327,7 @@ impl Default for PsxMaterialExtension {
             dither_enabled: 1,
             dither_strength: 0.2,
             dither_pattern: DitherPattern::Bayer4x4 as u32,
+            dither_frame: 0.0,
             color_space: ColorSpace::RGB as u32,
             error_diffusion: 0,
             blend_mode: BlendMode::Replace as u32,
@@ -402,16 +407,26 @@ impl Default for PsxSettings {
 pub fn update_psx_material_settings(
     psx_settings: Res<PsxSettings>,
     palette_manager: Option<Res<PaletteManager>>,
+    time: Res<Time>,
     mut psx_materials: ResMut<Assets<PsxMaterial>>,
 ) {
     let settings_changed = psx_settings.is_changed();
     let palette_changed = palette_manager.as_ref().map_or(false, |pm| pm.is_changed());
+    let dither_frame = (time.elapsed_secs() * 12.0).floor();
 
     if !settings_changed && !palette_changed {
+        for (_handle, material) in psx_materials.iter_mut() {
+            if material.extension.dither_frame != dither_frame {
+                material.extension.dither_frame = dither_frame;
+            }
+        }
+
         return;
     }
 
     for (_handle, material) in psx_materials.iter_mut() {
+        material.extension.dither_frame = dither_frame;
+
         if settings_changed {
             // Update vertex snapping settings
             material.extension.snap_amount = psx_settings.snap_amount;
@@ -483,6 +498,7 @@ pub fn convert_standard_materials_to_psx(
     mut psx_material_assets: ResMut<Assets<PsxMaterial>>,
     psx_settings: Res<PsxSettings>,
     palette_manager: Option<Res<PaletteManager>>,
+    time: Res<Time>,
 ) {
     let use_psx = psx_settings.snap_enabled
         || psx_settings.quantize_enabled
@@ -493,6 +509,8 @@ pub fn convert_standard_materials_to_psx(
     if !use_psx {
         return;
     }
+
+    let dither_frame = (time.elapsed_secs() * 12.0).floor();
 
     for (entity, material_handle) in meshes_with_standard_materials.iter() {
         if let Some(standard_material) = standard_material_assets.get(&material_handle.0) {
@@ -511,6 +529,7 @@ pub fn convert_standard_materials_to_psx(
             extension.set_dither_enabled(psx_settings.dither_enabled);
             extension.dither_strength = psx_settings.dither_strength;
             extension.set_dither_pattern(psx_settings.dither_pattern);
+            extension.dither_frame = dither_frame;
             extension.set_color_space(psx_settings.color_space);
             extension.set_error_diffusion(psx_settings.error_diffusion);
             extension.set_blend_mode(psx_settings.blend_mode);
