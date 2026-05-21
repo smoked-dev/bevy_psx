@@ -95,6 +95,10 @@ impl Default for PsxRenderSettings {
 /// darker values, a small RGB split on contrast, and barely-there image weave.
 #[derive(Resource, Debug, Clone)]
 pub struct PsxPostProcessSettings {
+    pub fake_floyd_enabled: bool,
+    pub fake_floyd_strength: f32,
+    pub fake_floyd_chroma: f32,
+    pub fake_floyd_impulse: f32,
     pub grain_enabled: bool,
     pub grain_strength: f32,
     pub grain_shadow_strength: f32,
@@ -113,6 +117,10 @@ pub struct PsxPostProcessSettings {
 impl Default for PsxPostProcessSettings {
     fn default() -> Self {
         Self {
+            fake_floyd_enabled: true,
+            fake_floyd_strength: 0.075,
+            fake_floyd_chroma: 0.55,
+            fake_floyd_impulse: 0.018,
             grain_enabled: true,
             grain_strength: 0.055,
             grain_shadow_strength: 0.85,

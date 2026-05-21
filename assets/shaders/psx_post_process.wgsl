@@ -5,6 +5,10 @@ struct PsxPostProcessSettings {
     output_resolution: vec2<f32>,
     time: f32,
     frame: u32,
+    fake_floyd_enabled: u32,
+    fake_floyd_strength: f32,
+    fake_floyd_chroma: f32,
+    fake_floyd_impulse: f32,
     grain_enabled: u32,
     grain_strength: f32,
     grain_shadow_strength: f32,
@@ -30,8 +34,51 @@ fn saturate(v: f32) -> f32 {
 
 fn hash12(p: vec2<f32>) -> f32 {
     let p3 = fract(vec3<f32>(p.xyx) * 0.1031);
-    let q = p3 + dot(p3, p3.yzx + 33.33);
+    let q = p3 + vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33)));
     return fract((q.x + q.y) * q.z);
+}
+
+fn hash21(pos: vec2<f32>) -> f32 {
+    var p3 = fract(vec3<f32>(pos.x, pos.y, pos.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p3 = p3 + vec3<f32>(dot(p3, p3.yzx + vec3<f32>(33.33)));
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+fn screen_noise(screen_pos: vec2<f32>) -> f32 {
+    let pixel = floor(screen_pos);
+    let noise_a = hash21(pixel);
+    let noise_b = hash21(pixel * 1.6180339 + vec2<f32>(19.19, 73.31));
+    let noise_c = hash21(vec2<f32>(pixel.y, -pixel.x) * 0.7548777 + vec2<f32>(101.7, 47.2));
+    return noise_a * 0.62 + noise_b * 0.27 + noise_c * 0.11 - 0.5;
+}
+
+fn animated_screen_noise(screen_pos: vec2<f32>, channel_offset: f32) -> f32 {
+    let dither_frame = floor(settings.time * 12.0) + channel_offset;
+    return screen_noise(screen_pos + vec2<f32>(dither_frame * 113.0, dither_frame * 251.0));
+}
+
+fn fake_floyd_noise(screen_pos: vec2<f32>, channel_offset: f32) -> f32 {
+    let pixel = floor(screen_pos);
+
+    let center = animated_screen_noise(pixel, channel_offset);
+    let right = animated_screen_noise(pixel + vec2<f32>(1.0, 0.0), channel_offset);
+    let down_left = animated_screen_noise(pixel + vec2<f32>(-1.0, 1.0), channel_offset);
+    let down = animated_screen_noise(pixel + vec2<f32>(0.0, 1.0), channel_offset);
+    let down_right = animated_screen_noise(pixel + vec2<f32>(1.0, 1.0), channel_offset);
+
+    let fs_error = right * (7.0 / 16.0)
+        + down_left * (3.0 / 16.0)
+        + down * (5.0 / 16.0)
+        + down_right * (1.0 / 16.0);
+
+    let dither_frame = floor(settings.time * 12.0);
+    let impulse_seed = hash21(pixel + vec2<f32>(channel_offset * 31.0, dither_frame * 97.0));
+    var impulse = 0.0;
+    if (impulse_seed > 1.0 - settings.fake_floyd_impulse) {
+        impulse = select(-0.75, 0.75, hash21(pixel + vec2<f32>(91.7, channel_offset)) > 0.5);
+    }
+
+    return center * 0.55 + fs_error * 1.25 + impulse;
 }
 
 fn value_noise(p: vec2<f32>) -> f32 {
@@ -166,6 +213,31 @@ fn add_film_grain(color: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
     return color + fine_grain + soft_grain + chroma_grain;
 }
 
+fn add_fake_floyd(color: vec3<f32>, uv: vec2<f32>, luma: f32) -> vec3<f32> {
+    if (settings.fake_floyd_enabled == 0u || settings.fake_floyd_strength <= 0.0) {
+        return color;
+    }
+
+    let screen_pos = uv * settings.render_resolution;
+    let chroma_noise = vec3<f32>(
+        fake_floyd_noise(screen_pos, 0.0),
+        fake_floyd_noise(screen_pos, 11.0),
+        fake_floyd_noise(screen_pos, 23.0)
+    );
+    let luma_noise = fake_floyd_noise(screen_pos, 37.0);
+
+    // Concentrate most of the crunchy quantization in shadows and mids. Bright areas
+    // keep a little sparkle but avoid turning into full-frame static.
+    let shadow_mask = pow(1.0 - smoothstep(0.18, 0.88, luma), 0.85);
+    let mid_mask = 1.0 - abs(luma - 0.5) * 1.2;
+    let intensity = mix(0.32, 1.0, max(shadow_mask, saturate(mid_mask)));
+    let dither = mix(vec3<f32>(luma_noise), chroma_noise, vec3<f32>(settings.fake_floyd_chroma))
+        * settings.fake_floyd_strength
+        * intensity;
+
+    return color + dither;
+}
+
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let texel = 1.0 / max(settings.render_resolution, vec2<f32>(1.0));
@@ -173,7 +245,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let base = sample_scene(uv);
     let luma = scene_luma(base.rgb);
     let split = rgb_split_color(uv, texel, luma);
-    let graded = add_film_grain(split, uv, luma);
+    let dithered = add_fake_floyd(split, uv, luma);
+    let graded = add_film_grain(dithered, uv, scene_luma(dithered));
 
     return vec4<f32>(clamp(graded, vec3<f32>(0.0), vec3<f32>(1.0)), base.a);
 }

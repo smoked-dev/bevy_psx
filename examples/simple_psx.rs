@@ -174,6 +174,7 @@ fn setup_ui(mut commands: Commands) {
                      F: Toggle filtering\n\
                      P: Toggle palette quantization\n\
                      D: Toggle dithering\n\
+                     C: Toggle fullscreen fake Floyd\n\
                      Q: Toggle basic quantization\n\
                      E/R: Adjust quantization steps\n\
                      T/Y: Adjust dither strength\n\
@@ -213,6 +214,7 @@ fn handle_keyboard_input(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut psx_settings: ResMut<PsxRenderSettings>,
     mut psx_material_settings: ResMut<PsxSettings>,
+    mut post_settings: ResMut<PsxPostProcessSettings>,
 ) {
     // Resolution presets — disable half_window when picking a fixed resolution
     if keyboard_input.just_pressed(KeyCode::Digit1) {
@@ -278,6 +280,11 @@ fn handle_keyboard_input(
         psx_material_settings.dither_enabled = !psx_material_settings.dither_enabled;
     }
 
+    // Toggle fullscreen fake Floyd-Steinberg dither with C key
+    if keyboard_input.just_pressed(KeyCode::KeyC) {
+        post_settings.fake_floyd_enabled = !post_settings.fake_floyd_enabled;
+    }
+
     // Toggle basic quantization with Q key
     if keyboard_input.just_pressed(KeyCode::KeyQ) {
         psx_material_settings.quantize_enabled = !psx_material_settings.quantize_enabled;
@@ -333,6 +340,7 @@ fn update_ui_text(
     mut text_query: Query<&mut Text, With<SettingsText>>,
     psx_settings: Res<PsxRenderSettings>,
     psx_material_settings: Res<PsxSettings>,
+    post_settings: Res<PsxPostProcessSettings>,
     palette_manager: Res<PaletteManager>,
 ) {
     if let Ok(mut text) = text_query.single_mut() {
@@ -368,7 +376,9 @@ fn update_ui_text(
              Palette Quantization: {}\n\
              Current Palette: {} ({} colors)\n\
              Dithering: {} (Strength: {:.1})\n\
-             Dither Pattern: {:?}",
+             Dither Pattern: {:?}\n\n\
+             POST PROCESS:\n\
+             Fake Floyd: {} (Strength: {:.3})",
             psx_settings.render_resolution.x,
             psx_settings.render_resolution.y,
             resolution_mode,
@@ -406,6 +416,12 @@ fn update_ui_text(
             },
             psx_material_settings.dither_strength,
             psx_material_settings.dither_pattern,
+            if post_settings.fake_floyd_enabled {
+                "ON"
+            } else {
+                "OFF"
+            },
+            post_settings.fake_floyd_strength,
         );
     }
 }
