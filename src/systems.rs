@@ -46,7 +46,7 @@ pub(crate) fn setup_psx_render_targets(
                 | TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         },
-        sampler: ImageSampler::nearest(),
+        sampler: ImageSampler::linear(),
         ..default()
     };
 

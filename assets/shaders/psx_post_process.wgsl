@@ -98,7 +98,22 @@ fn scene_luma(color: vec3<f32>) -> f32 {
 }
 
 fn sample_scene(uv: vec2<f32>) -> vec4<f32> {
-    return textureSample(source_texture, source_sampler, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let clamped_uv = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
+    let source_size = max(settings.render_resolution, vec2<f32>(1.0));
+
+    let source_x = clamped_uv.x * source_size.x - 0.5;
+    let x0 = floor(source_x);
+    let x1 = x0 + 1.0;
+    let x_mix = clamp(source_x - x0, 0.0, 1.0);
+
+    let source_y = floor(clamped_uv.y * source_size.y);
+    let y = i32(clamp(source_y, 0.0, source_size.y - 1.0));
+    let ix0 = i32(clamp(x0, 0.0, source_size.x - 1.0));
+    let ix1 = i32(clamp(x1, 0.0, source_size.x - 1.0));
+
+    let left = textureLoad(source_texture, vec2<i32>(ix0, y), 0);
+    let right = textureLoad(source_texture, vec2<i32>(ix1, y), 0);
+    return mix(left, right, x_mix);
 }
 
 fn display_scale() -> f32 {

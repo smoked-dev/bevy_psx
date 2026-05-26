@@ -119,10 +119,10 @@ impl Default for PsxPostProcessSettings {
     fn default() -> Self {
         Self {
             fake_floyd_enabled: true,
-            fake_floyd_quantize_enabled: true,
-            fake_floyd_strength: 0.09,
-            fake_floyd_chroma: 0.65,
-            fake_floyd_impulse: 0.035,
+            fake_floyd_quantize_enabled: false,
+            fake_floyd_strength: 0.055,
+            fake_floyd_chroma: 0.2,
+            fake_floyd_impulse: 0.018,
             grain_enabled: false,
             grain_strength: 0.055,
             grain_shadow_strength: 0.85,
